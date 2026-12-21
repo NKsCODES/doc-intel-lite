@@ -1,0 +1,14 @@
+# core (tested in CI)
+polars>=1.0
+beautifulsoup4>=4.12
+networkx>=3.2
+scikit-learn>=1.4
+numpy>=1.26
+psutil>=5.9
+pypdf>=4.0
+pdf2image>=1.17
+pytesseract>=0.3.10
+pillow>=10.0
+# tests
+pytest>=8.0
+reportlab>=4.0

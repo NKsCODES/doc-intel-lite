@@ -1,0 +1,5 @@
+# optional: local models and dynamic scraping (install on your machine)
+llama-cpp-python>=0.2.90   # CPU inference for quantized GGUF models
+selenium>=4.20             # JavaScript-rendered pages
+tabpfn>=2.0                # tabular foundation model
+timesfm                    # time-series foundation model (check API version, see forecast.py)
