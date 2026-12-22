@@ -1,0 +1,33 @@
+# Databricks Asset Bundle: `databricks bundle deploy && databricks bundle run docintel_medallion`
+bundle:
+  name: docintel-lakehouse
+
+sync:
+  include:
+    - ../docintel/**
+
+resources:
+  jobs:
+    docintel_medallion:
+      name: docintel-medallion
+      tasks:
+        - task_key: medallion
+          spark_python_task:
+            python_file: ./medallion_job.py
+            parameters:
+              - --raw
+              - /Volumes/workspace/docintel/raw/invoices_raw.csv
+              - --schema
+              - workspace.docintel
+              - --export
+              - /Volumes/workspace/docintel/export/invoices_silver
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+
+targets:
+  dev:
+    default: true
+    mode: development

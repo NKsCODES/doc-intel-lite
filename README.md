@@ -11,6 +11,7 @@ like bank risk and treasury teams.
 ```
 PDF / image ──► OCR or text layer ──► chunks ──► entity graph + TF-IDF ──► RRF fusion ──► quantized LLM (CPU) ──► cited answer
 web page ──► BS4 / Selenium ──► Polars cleaning ──► TimesFM / TabPFN vs seasonal-naive backtest
+invoices ──► PySpark medallion (Delta on Databricks) ──► Delta → BigQuery migration ──► parity checks, MERGE, PII masking, lineage
 ```
 
 ## Features
@@ -23,6 +24,9 @@ web page ──► BS4 / Selenium ──► Polars cleaning ──► TimesFM / 
 | **Quantization benchmark** | Compares Q4 / Q8 / F16 builds of the same model on file size, load time, memory, tokens/sec, and accuracy. | `docintel/quant_bench.py` |
 | **Web data** | robots.txt-aware HTTP fetch, headless Selenium for JavaScript tables, BeautifulSoup table parsing. | `docintel/scrape.py` |
 | **Polars cleaning** | Parses ₹ / % / (negative) numbers and mixed date formats, de-duplicates, sorts, forward-fills. | `docintel/clean.py` |
+| **Lakehouse (Databricks)** | PySpark bronze → silver → gold job writing Delta tables in Unity Catalog, with a typed data contract, a quarantine table for failed rules, and de-duplication to the latest record. Deploys as a Databricks Asset Bundle. | `docintel/lakehouse/medallion.py`, `databricks/` |
+| **Delta → BigQuery migration** | Pins a Delta version, maps the schema, creates a partitioned and clustered BigQuery table, stages Parquet, loads, and keeps it current with watermark-based `MERGE`. 35 parity checks per load. Databricks SQL is translated to BigQuery SQL with sqlglot. See [docs/LAKEHOUSE_MIGRATION.md](docs/LAKEHOUSE_MIGRATION.md). | `docintel/lakehouse/migrate.py`, `validate.py`, `sql_translate.py` |
+| **Data governance** | Detects PII columns (email, phone, PAN, Aadhaar), plans policy tags, builds a hashed masked view and a row access policy, and writes an OpenLineage-style lineage event. | `docintel/lakehouse/governance.py` |
 | **Foundation-model forecasting** | TimesFM (zero-shot) and TabPFN (on lag features), backtested with a rolling origin against seasonal-naive. | `docintel/forecast.py` |
 
 ## Design decisions
@@ -40,6 +44,11 @@ measures what that costs in accuracy instead of assuming it.
 **Why always a baseline.** Foundation models are only worth deploying if they beat a simple
 seasonal-naive forecast on the same backtest windows, so `compare()` reports the improvement
 over the baseline for every model.
+
+**Where a fact belongs: graph, index, or prompt.**
+* *Entity graph*: stable facts about **who and what is connected** (a bank and its risk officer, a board and a bond issue). These answer multi-hop questions.
+* *Retrieval index (chunks)*: the **full wording and numbers** with page citations, because answers must quote the source.
+* *Prompt*: only **rules that apply to every question** (answer from sources, cite them, say "Not found" otherwise). Facts never go in the prompt, so they stay auditable.
 
 **Offline by design.** Entity extraction is rule-based, retrieval is TF-IDF plus graph, and the
 LLM runs locally, so the whole pipeline works without internet access.

@@ -12,3 +12,9 @@ pillow>=10.0
 # tests
 pytest>=8.0
 reportlab>=4.0
+# lakehouse + migration (tested in CI; Spark needs Java 17+)
+pyarrow>=15.0
+deltalake>=0.25
+duckdb>=1.1
+sqlglot>=25.0
+pyspark>=3.5

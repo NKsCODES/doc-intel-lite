@@ -54,6 +54,38 @@ def cmd_forecast(args: argparse.Namespace) -> None:
     print(forecast.compare(np.asarray(series), models, args.horizon, args.folds))
 
 
+def cmd_migrate(args: argparse.Namespace) -> None:
+    from .lakehouse import governance, migrate, validate
+    from .lakehouse.warehouse import BigQueryWarehouse, DuckDBWarehouse
+
+    wh = (BigQueryWarehouse(args.project, args.location) if args.warehouse == "bigquery"
+          else DuckDBWarehouse(args.duckdb_path))
+    plan, table = migrate.full_load(wh, args.delta, args.dest, args.staging, args.partition_col,
+                                    args.cluster_cols, args.version)
+    rep = validate.validate(wh, table, args.dest)
+    pii = governance.detect_pii(table)
+    if pii and args.masked_view:
+        wh.execute(governance.masked_view_sql(args.dest, args.masked_view, list(pii)))
+    event = governance.lineage_event("delta_to_bigquery", args.delta, plan.version, args.dest,
+                                     plan.schema, plan.rows, {"validation": rep.summary()})
+    Path(args.lineage).write_text(json.dumps(event, indent=2))
+    print(json.dumps({"delta_version": plan.version, "rows": plan.rows, "pii": pii,
+                      "validation": rep.summary(), "ddl": plan.ddl}, indent=2, default=str))
+    if not rep.passed:
+        raise SystemExit("parity validation failed")
+
+
+def cmd_translate(args: argparse.Namespace) -> None:
+    from .lakehouse import sql_translate
+
+    res = sql_translate.translate(Path(args.sql).read_text())
+    for r in res:
+        for n in r.notes:
+            print(f"-- REVIEW: {n}")
+        print((r.target or f"-- dropped: {r.source}") + ";\n")
+    print(f"-- {json.dumps(sql_translate.report(res))}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="docintel")
     sub = parser.add_subparsers(required=True)
@@ -72,6 +104,21 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--table", type=int, default=0); p.add_argument("--date-col", required=True)
     p.add_argument("--value-cols", nargs="+", required=True); p.add_argument("--out", default="series.csv")
     p.set_defaults(func=cmd_scrape)
+
+    p = sub.add_parser("migrate", help="Migrate a Delta Lake table to BigQuery and validate parity")
+    p.add_argument("delta", help="Delta table path (local, or an export of a Databricks table)")
+    p.add_argument("--dest", required=True, help="dataset.table")
+    p.add_argument("--warehouse", choices=["bigquery", "duckdb"], default="duckdb")
+    p.add_argument("--project"); p.add_argument("--location", default="asia-south1")
+    p.add_argument("--duckdb-path", default=":memory:")
+    p.add_argument("--partition-col"); p.add_argument("--cluster-cols", nargs="*", default=[])
+    p.add_argument("--version", type=int, help="Delta version to migrate (time travel)")
+    p.add_argument("--staging", default="staging"); p.add_argument("--masked-view")
+    p.add_argument("--lineage", default="lineage.json")
+    p.set_defaults(func=cmd_migrate)
+
+    p = sub.add_parser("translate-sql", help="Translate Databricks SQL to BigQuery SQL")
+    p.add_argument("sql"); p.set_defaults(func=cmd_translate)
 
     p = sub.add_parser("forecast", help="Backtest TimesFM/TabPFN against a seasonal-naive baseline")
     p.add_argument("csv"); p.add_argument("--column", required=True)
